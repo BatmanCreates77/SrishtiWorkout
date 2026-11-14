@@ -123,13 +123,22 @@ export function evaluateTrial(r: TrialResult, answers: Answers): TrialEval | nul
   const bench = benchmarkFor(r.id, r.variant, answers);
   if (!bench) return null;
   const value = r.feel === "couldnt" ? 0 : r.value;
-  let rating = rate(value, bench.bounds);
+  // half-range reps count as ~60% of a full rep; any reported form fault costs one level
+  const counted = r.formFlags.includes("half_reps") ? Math.round(value * 0.6) : value;
+  let rating = rate(counted, bench.bounds);
   let note: string | undefined;
+  const faults = (TRIALS.find((t) => t.id === r.id)?.formFlags ?? []).filter((f) => r.formFlags.includes(f.value)).map((f) => f.label.toLowerCase());
+  if (faults.length) { rating = Math.max(1, rating - 1); note = `form: ${faults.join(", ")}`; }
+  if (r.id === "row" && !["0293", "5661", "2300"].includes(r.exerciseId)) note = [note, "done as a band/towel row"].filter(Boolean).join(" · ");
   // norms are for the standard version (push-ups already converted)
-  if (r.variant === "easier" && r.id !== "push") { rating = Math.min(rating, 2); note = "done on the easier version"; }
-  if (r.variant === "harder") note = "done on the harder version";
-  if (r.pain) note = "you felt pain, so we'll go easy here";
-  return { bench, value, rating, pos: barPosition(value, bench.bounds), met: rating >= bench.targetRating, note };
+  const add = (n: string) => { note = [note, n].filter(Boolean).join(" · "); };
+  if (r.variant === "easier" && r.id !== "push") { rating = Math.min(rating, 2); add("done on the easier version"); }
+  if (r.variant === "harder") add("done on the harder version");
+  if (r.pain) add("you felt pain, so we'll go easy here");
+  // keep the marker inside the segment of her (form/version-adjusted) rating, so bar and badge agree
+  const raw = barPosition(counted, bench.bounds);
+  const pos = Math.min(rating / 5 - 0.03, Math.max((rating - 1) / 5 + 0.03, raw));
+  return { bench, value, rating, pos, met: rating >= bench.targetRating, note };
 }
 
 export type ResultsSummary = {

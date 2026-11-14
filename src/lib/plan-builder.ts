@@ -11,7 +11,13 @@ export function trialsToTests(trials: TrialResult[]): TestResults {
   for (const t of trials) {
     if (t.id === "squat") out.squat60 = { reps: t.variant === "easier" ? Math.round(t.value * 0.7) : t.value, faults: [...t.formFlags, ...(t.pain ? ["pain"] : [])] };
     // base = full push-up, easier = knee, harder = decline (counted as full)
-    if (t.id === "push") out.pushups = t.variant === "easier" ? { reps: t.value, variant: "knee" } : { reps: t.value, variant: "full" };
+    if (t.id === "push") {
+      // half-range reps count ~60%; other form faults (hips sagging) take off ~15%, matching the results screen
+      let reps = t.formFlags.includes("half_reps") ? t.value * 0.6 : t.value;
+      if (t.formFlags.some((f) => f !== "half_reps")) reps *= 0.85;
+      reps = Math.round(reps);
+      out.pushups = t.variant === "easier" ? { reps, variant: "knee" } : { reps, variant: "full" };
+    }
     if (t.id === "plank") out.plank = t.variant === "easier" ? Math.min(t.value, 20) : t.formFlags.includes("on_knees") ? Math.round(t.value * 0.6) : t.value;
   }
   return out;

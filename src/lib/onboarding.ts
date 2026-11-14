@@ -4,7 +4,7 @@ import type { Intake } from "./science/types";
 import { QUESTIONS, type Question, type When } from "./coach/skill";
 
 /** inferred: pre-filled by Maya from her free text (she can change it). interpreted: the text already read by the AI. */
-export type Answer = { value?: unknown; text?: string; skipped?: boolean; at?: string; inferred?: boolean; interpreted?: string };
+export type Answer = { value?: unknown; text?: string; skipped?: boolean; at?: string; inferred?: boolean; interpreted?: string; prior?: boolean };
 export type Stage = Question["stage"];
 export type Answers = Record<string, Answer>;
 

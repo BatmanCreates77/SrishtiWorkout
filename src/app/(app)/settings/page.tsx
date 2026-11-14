@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { NotifySetup } from "@/components/NotifySetup";
 import { cx, Spinner } from "@/components/ui";
-import { getNotifyPrefs, getOnboarding, resetMyData, saveNotifyPrefs } from "@/lib/data";
+import { getNotifyPrefs, getOnboarding, reopenOnboarding, resetMyData, saveNotifyPrefs } from "@/lib/data";
 import { IS_TEST } from "@/lib/env";
 import { DEFAULT_PREFS, disablePush, pushStatus, type NotifyPrefs } from "@/lib/push";
 
@@ -64,6 +64,12 @@ export default function SettingsPage() {
     catch (e) { alert(`Reset failed: ${(e as Error).message}`); }
   }
 
+  async function redo() {
+    if (!confirm("Go through setup again? Your answers stay filled in, your movement check is kept, and your current plan stays until you pick a new one.")) return;
+    await reopenOnboarding();
+    window.location.assign("/onboarding");
+  }
+
   function logout() {
     if (!confirm("Log out on this device? You'll need the password to get back in.")) return;
     // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- route handler clears the cookies
@@ -94,7 +100,7 @@ export default function SettingsPage() {
             <div className="divide-y divide-line rounded-2xl bg-surface">
               <Row href="/ask" label="Answer Maya's questions" hint="The ones she saved for later" />
               <Row href="/retest" label="Redo the movement check" hint="Re-test and update your plan" />
-              <Row href="/me" label="Update my answers" hint="Goals, injuries, schedule, equipment" />
+              <Row onClick={redo} label="Redo setup, keep my answers" hint="Walk through the questions again, pre-filled. Skips the movement check" />
             </div>
           </Section>}
 

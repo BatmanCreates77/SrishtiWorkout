@@ -42,8 +42,9 @@ const c = (id: string, tier: 1 | 2 | 3, needs: EquipKey[] = [], tags: Tag[] = []
 export const PATTERNS: Record<Pattern, Candidate[]> = {
   squat: [
     c("10168", 1), c("1197", 2, [], ["deep_knee"]), c("3769", 2, [], ["deep_knee"]), c("0514", 3, [], ["jump", "impact", "deep_knee"]),
-    c("0784", 1, ["band"]), c("1760", 2, ["dumbbell"]), c("0534", 2, ["kettlebell"]),
-    c("0750", 1, ["smith"]), c("0739", 2, ["machine"]), c("1436", 2, ["barbell"], ["spine"]), c("0042", 3, ["barbell"], ["spine", "deep_knee"]),
+    // full-depth squats (goblet, banded, high-bar) are deep knee bends too
+    c("0784", 1, ["band"], ["deep_knee"]), c("1760", 2, ["dumbbell"], ["deep_knee"]), c("0534", 2, ["kettlebell"], ["deep_knee"]),
+    c("0750", 1, ["smith"]), c("0739", 2, ["machine"]), c("1436", 2, ["barbell"], ["spine", "deep_knee"]), c("0042", 3, ["barbell"], ["spine", "deep_knee"]),
   ],
   hinge: [
     c("3013", 1, [], ["floor"]), c("3561", 2, [], ["floor"]), c("0726", 3, [], ["floor"]),

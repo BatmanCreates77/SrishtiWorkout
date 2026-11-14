@@ -28,6 +28,8 @@ export type OnboardingState = {
   trials: TrialResult[];
   health: TestResults;
   summary?: string;
+  /** "redo setup, keep answers": questions pre-filled from last time, movement check skipped */
+  redo?: boolean;
 };
 
 async function uid() {
@@ -158,16 +160,19 @@ export async function dismissProposal(id: string) {
 }
 
 /** Re-open the coach's onboarding (answers are kept so she only changes what's different). */
+/** Redo setup but keep everything: answers come back pre-filled (marked "last time"), the movement
+ *  check is kept and skipped, and the current plan stays active until the new one is chosen. */
 export async function reopenOnboarding() {
   const id = await uid();
   const { state } = await getOnboarding();
   const { error } = await supabase().from("profiles")
-    .update({ onboarding_completed_at: null, onboarding: { ...state, stage: "questions", summary: undefined } }).eq("id", id);
+    .update({ onboarding_completed_at: null, onboarding: prepareRedo(state) }).eq("id", id);
   if (error) throw error;
 }
 
 // --- notification settings ------------------------------------------------------------
 import type { NotifyPrefs } from "./push";
+import { prepareRedo } from "./redo";
 export async function getNotifyPrefs(): Promise<NotifyPrefs | null> {
   const { data } = await supabase().from("profiles").select("notify").maybeSingle();
   const n = data?.notify as NotifyPrefs | null | undefined;

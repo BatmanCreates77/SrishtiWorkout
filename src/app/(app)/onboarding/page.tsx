@@ -15,7 +15,7 @@ import { emptyTrial, TrialScreen, trialComplete } from "@/components/TrialScreen
 import { Button, cx, MiniMarkdown, Notice, Spinner } from "@/components/ui";
 import { skill, TRIALS, type Question } from "@/lib/coach/skill";
 import {
-  activateProgram, completeOnboarding, getOnboarding, saveAssessment, saveIntake, saveNotifyPrefs, saveOnboarding, type OnboardingState,
+  activateProgram, completeOnboarding, getNotifyPrefs, getOnboarding, saveAssessment, saveIntake, saveNotifyPrefs, saveOnboarding, type OnboardingState,
 } from "@/lib/data";
 import { answersToIntake, canContinue, fill, reaction, visibleQuestions, type Answer, type Stage } from "@/lib/onboarding";
 import { applyInterpretation, interpretAnswer, needsInterpret } from "@/lib/interpret";
@@ -68,6 +68,8 @@ export default function OnboardingPage() {
       if (signupName && !s.answers.name) s.answers = { ...s.answers, name: { text: signupName } };
       stRef.current = s; setSt(s); setQid(firstQ(s));
     });
+    // keep her reminder settings if she set them before (redo setup)
+    getNotifyPrefs().then((p) => { if (p) setPrefs({ ...DEFAULT_PREFS, ...p, types: { ...DEFAULT_PREFS.types, ...p.types } }); }).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -110,11 +112,15 @@ export default function OnboardingPage() {
     setQid(firstQ(s)); setLastReaction(null); setFollowUp(null);
     window.scrollTo(0, 0);
   };
-  const afterQuestions = (from: ObStage) => go(from === "questions" ? { stage: "trial-intro", qid: undefined } : { stage: "options", qid: undefined });
+  // redo setup keeps her movement check: straight from the questions to her results
+  const trialsDone = (s: OnboardingState) => TRIALS.every((t) => trialComplete(s.trials.find((r) => r.id === t.id)));
+  const afterQuestions = (from: ObStage) => go(from === "questions"
+    ? (stRef.current!.redo && trialsDone(stRef.current!) ? { stage: "results", qid: undefined } : { stage: "trial-intro", qid: undefined })
+    : { stage: "options", qid: undefined });
 
   // ---- questions ---------------------------------------------------------------------
   // her own edit replaces anything Maya pre-filled
-  const setAnswer = (a: Answer) => update({ answers: { ...stRef.current!.answers, [q!.id]: { ...a, inferred: false } } });
+  const setAnswer = (a: Answer) => update({ answers: { ...stRef.current!.answers, [q!.id]: { ...a, inferred: false, prior: false } } });
 
   async function maybeFollowUp(section: string): Promise<FollowUp | null> {
     const s = stRef.current!;
@@ -160,7 +166,7 @@ export default function OnboardingPage() {
     if (!canContinue(cur, s.answers[cur.id])) return;
     // Her free text is read by Maya: it can refine this answer and pre-fill later questions it already answers.
     let note: string | null = null;
-    if (needsInterpret(s.answers, cur.id)) {
+    if (cur.id !== "name" && needsInterpret(s.answers, cur.id)) {
       setThinking(true);
       const r = await interpretAnswer(cur.id, s.answers);
       setThinking(false);
@@ -207,7 +213,10 @@ export default function OnboardingPage() {
     if (qStage && qPos > 0) { setLastReaction(null); setQid(visible[qPos - 1].id); update({ qid: visible[qPos - 1].id }); return; }
     if (stage === "trial-intro") return go({ stage: "questions" });
     if (stage === "trials") { const i = st!.trialIndex ?? 0; return i > 0 ? update({ trialIndex: i - 1 }) : go({ stage: "trial-intro" }); }
-    if (stage === "results") return go({ stage: "trials", trialIndex: TRIALS.length - 1 });
+    if (stage === "results") {
+      if (st!.redo) { const ess = visibleQuestions(st!.answers, ["essentials"]); return go({ stage: "questions", qid: ess[ess.length - 1]?.id }); }
+      return go({ stage: "trials", trialIndex: TRIALS.length - 1 });
+    }
     if (stage === "debrief") return go({ stage: "results" });
     if (stage === "options") { setOptions(null); return go({ stage: "debrief" }); }
     if (stage === "notify") return go({ stage: "options" });
@@ -230,7 +239,7 @@ export default function OnboardingPage() {
       await saveAssessment(b.results, b.analysis);
       await activateProgram(b.program, toISODate(new Date()), "onboarding");
       await saveNotifyPrefs(prefs);
-      await saveOnboarding({ ...stRef.current!, stage: "notify" });
+      await saveOnboarding({ ...stRef.current!, stage: "notify", redo: false });
       await completeOnboarding();
       router.replace("/home?welcome=1");
     } catch (e) { setErr((e as Error).message); setBusy(false); }
