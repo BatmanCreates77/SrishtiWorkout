@@ -34,3 +34,32 @@ Each movement pattern (squat, hinge, lunge, h-push, v-push, h-pull, v-pull, core
 arms, calves, cardio) has candidates tagged with tier 1–3 and equipment. Pick the highest tier ≤
 the domain-driven tier whose equipment the user has; rotate candidates across sessions A/B/C.
 Weak upper score → incline/knee push-ups; no pull-up bar → rows/band pulldowns.
+
+## Session-to-session progression (`src/lib/science/progression.ts`)
+After each exercise she rates it **Easy / Just right / Hard**. The next session's target uses that rating and her last sets.
+
+**Dumbbell steps.** Weights move along the dumbbells she owns:
+
+| Dumbbells she has | Steps (kg per dumbbell) |
+|---|---|
+| Adjustable | 2, 4, 8, 12 … 32 |
+| Up to 10 kg | 2, 4, 6, 8, 10 |
+| Light | 1, 2, 3, 4 |
+
+**Dumbbell exercises, muscle / tone / most goals: double progression.**
+- **Just right:** +1 rep.
+- **Easy:** +2 reps.
+- **Top of the range reached:** up to the next dumbbell step, reps back to the bottom of the range.
+
+**Dumbbell exercises, strength goal: weight first.** "Easy" moves straight to the next dumbbell step.
+
+**Hard:** same weight. If she fell below the bottom of the range, one dumbbell step lighter.
+
+**Bodyweight:**
+- **Reps:** +2 for easy, +1 for just right.
+- **Holds:** +10 s for easy, +5 s for just right.
+
+**Starting weights** are set per movement (raises 2 kg, curls and overhead presses 4 kg, presses, rows and Romanian deadlifts 8 kg, hip thrusts 12 kg).
+- ×2 for men.
+- ×1.5 with 6+ months of training.
+- Snapped to the nearest dumbbell step.

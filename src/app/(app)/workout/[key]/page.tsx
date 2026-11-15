@@ -1,15 +1,16 @@
 "use client";
-// Focus workout: one exercise per screen, big demo, sets prefilled from last time, auto rest timer, swap.
+// Focus workout: one exercise per screen, big demo, today's reps/weight target from last time + her
+// Easy / Just right / Hard rating (src/lib/science/progression.ts), swap. No timers.
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { useCoach } from "@/components/AppShell";
 import { ExerciseMedia } from "@/components/ExerciseMedia";
-import { Timer } from "@/components/Timer";
 import { Button, cx, inputCls, Notice, Spinner } from "@/components/ui";
 import { activateProgram, getLatestIntake, saveLog } from "@/lib/data";
 import { diffPlans, swapInPlan, swapOptions } from "@/lib/science/adjust";
 import { getExercise, titleCase } from "@/lib/science/program";
+import { FEELS, nextTarget, usesDumbbell, type Target } from "@/lib/science/progression";
 import type { Intake, LogEntry, Prescription } from "@/lib/science/types";
 import { useProgram } from "@/lib/useProgram";
 
@@ -26,7 +27,6 @@ export default function WorkoutPage() {
   const [items, setItems] = useState<Prescription[]>([]);
   const [entries, setEntries] = useState<Record<string, LogEntry>>({});
   const [step, setStep] = useState(0); // 0 = warm-up, 1..n = exercises, n+1 = finish
-  const [rest, setRest] = useState<{ sec: number; id: number } | null>(null);
   const [swapFor, setSwapFor] = useState<Prescription | null>(null);
   const [showHow, setShowHow] = useState(false);
   const [rpe, setRpe] = useState<number | undefined>();
@@ -54,13 +54,15 @@ export default function WorkoutPage() {
     return () => { lock?.release().catch(() => {}); };
   }, []);
 
-  // last performance per exercise, across plan versions
-  const last = useMemo(() => {
-    const map: Record<string, SetRow[]> = {};
+  // last performance per exercise (sets + how it felt), across plan versions
+  const lastEntry = useMemo(() => {
+    const map: Record<string, LogEntry> = {};
     for (const l of history) if (l.session_key !== key || l.performed_at !== existing?.performed_at)
-      for (const e of (l.entries as LogEntry[]) ?? []) if (e.sets.some((s) => s.done)) map[e.exerciseId] = e.sets.filter((s) => s.done);
+      for (const e of (l.entries as LogEntry[]) ?? []) if (e.sets.some((s) => s.done)) map[e.exerciseId] = e;
     return map;
   }, [history, key, existing?.performed_at]);
+  const last = useMemo(() => Object.fromEntries(Object.entries(lastEntry).map(([id, e]) => [id, e.sets.filter((s) => s.done)])) as Record<string, SetRow[]>, [lastEntry]);
+  const targetFor = (p: Prescription): Target => nextTarget(p, lastEntry[p.exerciseId], intake);
 
   if (loading) return <Spinner />;
   if (!program || !session) return <div className="pt-6"><Notice>That session isn&apos;t in your current plan.</Notice><Link className="mt-4 block underline" href="/home">Back to Today</Link></div>;
@@ -75,16 +77,15 @@ export default function WorkoutPage() {
     setEntries((p) => ({ ...p, [id]: { ...p[id], sets: p[id].sets.map((s, j) => (j === i ? { ...s, ...patch } : s)) } }));
   const completeSet = (p: Prescription, i: number) => {
     const s = entries[p.exerciseId].sets[i];
-    const prev = last[p.exerciseId]?.[i] ?? last[p.exerciseId]?.[0];
-    // tapping ✓ on an empty set logs the planned / last-time values
+    const t = targetFor(p);
+    // tapping ✓ on an empty set logs today's target
     const fill: Partial<SetRow> = s.done ? { done: false } : {
       done: true,
-      reps: s.reps ?? (p.hold ? undefined : prev?.reps ?? (Number.parseInt(p.reps, 10) || undefined)),
-      seconds: s.seconds ?? (p.hold ? prev?.seconds ?? (Number.parseInt(p.reps, 10) || undefined) : undefined),
-      weightKg: s.weightKg ?? prev?.weightKg,
+      reps: p.hold ? undefined : s.reps ?? t.reps,
+      seconds: p.hold ? s.seconds ?? t.reps : undefined,
+      weightKg: s.weightKg ?? t.weightKg,
     };
     updSet(p.exerciseId, i, fill);
-    if (!s.done && p.restSec) setRest({ sec: p.restSec, id: Date.now() });
   };
 
   function swapHere(toId: string, everywhere: boolean) {
@@ -139,10 +140,14 @@ export default function WorkoutPage() {
           <div className="space-y-4">
             <h1 className="text-2xl font-bold">Warm-up</h1>
             <p className="text-[15px] text-muted">3–5 minutes of easy movement (marching, skipping, cycling), then:</p>
-            {session.warmup.map((w) => (
-              <div key={w.exerciseId} className="flex items-center gap-3 rounded-2xl bg-surface p-3">
-                <ExerciseMedia id={w.exerciseId} alt={w.name} size="sm" />
-                <div><div className="font-semibold">{w.name}</div><div className="text-sm text-muted">{w.reps}</div></div>
+            {session.warmup.map((w, i) => (
+              <div key={w.exerciseId} className="space-y-2 rounded-3xl bg-surface p-3">
+                <ExerciseMedia id={w.exerciseId} alt={w.name} />
+                <div className="flex items-baseline justify-between gap-3 px-1">
+                  <div className="text-lg font-bold">{i + 1}. {w.name}</div>
+                  <div className="shrink-0 rounded-full bg-surface-2 px-3 py-1 text-sm font-semibold">{w.reps}</div>
+                </div>
+                {getExercise(w.exerciseId)?.instructions?.[0] && <p className="px-1 text-sm text-muted">{getExercise(w.exerciseId)!.instructions[0]}</p>}
               </div>
             ))}
             <p className="text-sm text-muted">Before your first main lift, do 1–2 lighter ramp-up sets.</p>
@@ -161,11 +166,20 @@ export default function WorkoutPage() {
               </div>
               {cur.pattern !== "cardio" && <button type="button" onClick={() => setSwapFor(cur)} className="min-h-10 shrink-0 rounded-full border border-line px-3 text-sm font-medium">⇄ Swap</button>}
             </div>
-            <div className="flex flex-wrap gap-2 text-sm">
-              <span className="rounded-full bg-surface-2 px-3 py-1 font-semibold">{cur.sets} × {cur.reps}</span>
-              <span className="rounded-full bg-surface-2 px-3 py-1">{cur.rir} reps in reserve</span>
-              {cur.restSec > 0 && <span className="rounded-full bg-surface-2 px-3 py-1">rest {cur.restSec}s</span>}
-            </div>
+            {(() => {
+              const t = targetFor(cur);
+              return (
+                <div className="rounded-2xl bg-surface p-4">
+                  <div className="text-xs font-semibold uppercase tracking-wide text-muted">Today</div>
+                  <div className="mt-0.5 text-xl font-bold">
+                    {cur.sets} sets × {cur.hold ? `${t.reps}s` : `${t.reps} reps`}{t.weightKg ? ` · ${t.weightKg} kg` : ""}
+                  </div>
+                  <div className="text-sm text-muted">
+                    Range {cur.hold ? cur.reps : `${t.range[0]}–${t.range[1]} reps`}{t.weightKg ? " · each dumbbell" : ""}{t.why ? ` · ${t.why}` : ""}
+                  </div>
+                </div>
+              );
+            })()}
             {cur.note && <p className="text-sm text-muted">{cur.note}</p>}
             <button type="button" onClick={() => setShowHow(!showHow)} className="text-sm font-semibold text-accent">{showHow ? "Hide" : "How to do it"}</button>
             {showHow && <ol className="list-decimal space-y-1 rounded-2xl bg-surface-2 p-4 pl-8 text-[15px]">{getExercise(cur.exerciseId)?.instructions.map((s) => <li key={s}>{s}</li>)}</ol>}
@@ -175,24 +189,37 @@ export default function WorkoutPage() {
             ) : (
               <div className="space-y-2">
                 {e.sets.map((s, i) => {
-                  const prev = last[cur.exerciseId]?.[i] ?? last[cur.exerciseId]?.[0];
+                  const t = targetFor(cur);
                   return (
                     <div key={i} className={cx("flex items-center gap-2 rounded-2xl p-2", s.done ? "bg-good-soft" : "bg-surface")}>
                       <span className="w-7 text-center text-sm font-bold text-muted">{i + 1}</span>
                       {cur.hold ? (
-                        <input type="number" inputMode="numeric" aria-label={`Set ${i + 1} seconds`} placeholder={prev?.seconds ? `${prev.seconds}s` : "sec"} className={cx(inputCls, "py-2.5")}
+                        <input type="number" inputMode="numeric" aria-label={`Set ${i + 1} seconds`} placeholder={`${t.reps}s`} className={cx(inputCls, "py-2.5")}
                           value={s.seconds ?? ""} onChange={(ev) => updSet(cur.exerciseId, i, { seconds: ev.target.value ? Number(ev.target.value) : undefined })} />
                       ) : (<>
-                        <input type="number" inputMode="numeric" aria-label={`Set ${i + 1} reps`} placeholder={prev?.reps ? `${prev.reps}` : cur.reps} className={cx(inputCls, "py-2.5")}
+                        <input type="number" inputMode="numeric" aria-label={`Set ${i + 1} reps`} placeholder={`${t.reps} reps`} className={cx(inputCls, "py-2.5")}
                           value={s.reps ?? ""} onChange={(ev) => updSet(cur.exerciseId, i, { reps: ev.target.value ? Number(ev.target.value) : undefined })} />
-                        <input type="number" inputMode="decimal" step={0.5} aria-label={`Set ${i + 1} kg`} placeholder={prev?.weightKg ? `${prev.weightKg} kg` : "kg"} className={cx(inputCls, "py-2.5")}
-                          value={s.weightKg ?? ""} onChange={(ev) => updSet(cur.exerciseId, i, { weightKg: ev.target.value ? Number(ev.target.value) : undefined })} />
+                        {usesDumbbell(cur.exerciseId) && <input type="number" inputMode="decimal" step={1} aria-label={`Set ${i + 1} kg`} placeholder={t.weightKg ? `${t.weightKg} kg` : "kg"} className={cx(inputCls, "py-2.5")}
+                          value={s.weightKg ?? ""} onChange={(ev) => updSet(cur.exerciseId, i, { weightKg: ev.target.value ? Number(ev.target.value) : undefined })} />}
                       </>)}
                       <button type="button" aria-label={`Complete set ${i + 1}`} onClick={() => completeSet(cur, i)}
                         className={cx("grid h-12 w-12 shrink-0 place-items-center rounded-xl text-xl font-bold", s.done ? "bg-good text-white" : "border border-line bg-surface text-muted")}>✓</button>
                     </div>
                   );
                 })}
+                <div className="pt-2">
+                  <div className="mb-1.5 text-sm font-semibold">How did this exercise feel?</div>
+                  <div className="grid grid-cols-3 gap-2">
+                    {FEELS.map((f) => (
+                      <button key={f.value} type="button" aria-pressed={e.feel === f.value} onClick={() => setEntries((m) => ({ ...m, [cur.exerciseId]: { ...e, feel: e.feel === f.value ? undefined : f.value } }))}
+                        className={cx("min-h-14 rounded-2xl border px-2 py-2 text-center", e.feel === f.value ? "border-accent bg-accent-soft" : "border-line bg-surface")}>
+                        <div className={cx("text-[15px] font-semibold", e.feel === f.value && "text-accent")}>{f.label}</div>
+                        <div className="text-[11px] leading-tight text-muted">{f.hint}</div>
+                      </button>
+                    ))}
+                  </div>
+                  <p className="mt-1 text-xs text-muted">Next time I&apos;ll adjust reps or weight from this.</p>
+                </div>
                 {last[cur.exerciseId] && <p className="text-xs text-muted">Last time: {last[cur.exerciseId].map((s) => (cur.hold ? `${s.seconds ?? "-"}s` : `${s.reps ?? "-"}${s.weightKg ? `×${s.weightKg}kg` : ""}`)).join(", ")}</p>}
                 <button type="button" className="text-sm text-muted underline" onClick={() => setEntries((m) => ({ ...m, [cur.exerciseId]: { ...e, skipped: true } }))}>Skip this exercise</button>
               </div>
@@ -219,16 +246,6 @@ export default function WorkoutPage() {
           </div>
         )}
       </div>
-
-      {rest && (
-        <div className="fixed inset-x-0 z-30 mx-auto max-w-xl px-4" style={{ bottom: "calc(84px + env(safe-area-inset-bottom))" }}>
-          <div className="flex items-center justify-between gap-3 rounded-2xl bg-ink px-4 py-3 text-bg shadow-lg">
-            <span className="text-sm font-semibold">Rest</span>
-            <Timer key={rest.id} seconds={rest.sec} compact autoStart onStop={() => setTimeout(() => setRest(null), 1200)} />
-            <button type="button" className="text-sm underline" onClick={() => setRest(null)}>Skip</button>
-          </div>
-        </div>
-      )}
 
       <div className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-bg/95 px-4 pt-3 backdrop-blur" style={{ paddingBottom: "max(16px, env(safe-area-inset-bottom))" }}>
         <div className="mx-auto flex max-w-xl gap-2">

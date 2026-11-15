@@ -179,4 +179,6 @@ export type LogEntry = {
   exerciseId: string;
   sets: { reps?: number; weightKg?: number; seconds?: number; done: boolean }[];
   skipped?: boolean;
+  /** her rating of this exercise today; drives next session's reps/weight */
+  feel?: "easy" | "right" | "hard";
 };
