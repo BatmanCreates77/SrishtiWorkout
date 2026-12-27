@@ -9,10 +9,12 @@ import { cx } from "./ui";
 
 type Entry = { id: string; shares: number[]; muscles: string[]; mistakes: { id: string; region: string; label: string }[] };
 const MAP = model3d as Record<string, Entry>;
+export const musclesOf = (id: string) => MAP[id]?.muscles ?? [];
+export const mistakesOf = (id: string) => MAP[id]?.mistakes ?? [];
 export const has3D = (id: string) => !!MAP[id];
 
 let sexP: Promise<"female" | "male"> | null = null;
-const bodySex = () => (sexP ??= getLatestIntake().then((i) => (i?.sex === "male" ? "male" : "female") as "female" | "male").catch(() => "female" as const));
+export const bodySex = () => (sexP ??= getLatestIntake().then((i) => (i?.sex === "male" ? "male" : "female") as "female" | "male").catch(() => "female" as const));
 
 type Player = import("@/lib/player3d").ExercisePlayer;
 

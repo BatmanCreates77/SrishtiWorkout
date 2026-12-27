@@ -1,5 +1,8 @@
 "use client";
 // Exercise demo.
+//  - 3D exercises (TalktoFit, MIT): pre-rendered looping clips (public/clips, scripts/build-clips.mjs) that play
+//    instantly like a GIF: the correct form (working muscles in teal) and each common mistake (in red, framed on the
+//    body part), picked with chips. A "3D" button opens the live, turnable model.
 //  - Real video (wger.de, CC BY-SA) where we have one: looping, muted, inline; poster image on small sizes.
 //  - Otherwise free-exercise-db start/end photos with a smooth eased crossfade and a hold on each pose (CSS, GPU).
 // Both respect prefers-reduced-motion (static first frame).
@@ -7,7 +10,7 @@ import Image from "next/image";
 import { useEffect, useState } from "react";
 import credits from "@/data/video-credits.json";
 import { hasDemo } from "@/lib/coach/skill";
-import { Exercise3D, has3D } from "./Exercise3D";
+import { bodySex, Exercise3D, has3D, mistakesOf, musclesOf } from "./Exercise3D";
 import { cx } from "./ui";
 
 const VIDEO = credits as Record<string, { author: string; license: string; source: string }>;
@@ -26,12 +29,80 @@ function useReducedMotion() {
   return reduced;
 }
 
-export function ExerciseMedia(props: { id: string; alt: string; size?: "sm" | "md" | "lg"; className?: string; flat?: boolean }) {
-  // Large demos are live 3D where we have the exercise (falls back to video/photos); small ones stay images.
-  if ((props.size ?? "lg") === "lg" && !props.flat && has3D(props.id)) {
-    return <Exercise3D id={props.id} alt={props.alt} className={props.className} fallback={<ExerciseMedia {...props} flat />} />;
-  }
+type Props = { id: string; alt: string; size?: "sm" | "md" | "lg"; className?: string; flat?: boolean };
+
+export function ExerciseMedia(props: Props) {
+  if (!props.flat && has3D(props.id)) return <ClipMedia {...props} />;
   return <FlatMedia {...props} />;
+}
+
+function useBodySex() {
+  const [sex, setSex] = useState<"female" | "male">("female");
+  useEffect(() => { bodySex().then(setSex); }, []);
+  return sex;
+}
+
+/** Looping pre-rendered 3D clip; "3D" swaps in the live model. Falls back to photos/video if the clip is missing. */
+function ClipMedia(props: Props) {
+  const { id, alt, size = "lg", className } = props;
+  const sex = useBodySex();
+  const reduced = useReducedMotion();
+  const [live, setLive] = useState(false);
+  const [broken, setBroken] = useState(false);
+  const [mistake, setMistake] = useState<string | null>(null);
+  const flat = <FlatMedia {...props} />;
+  if (broken) return flat;
+  const base = `/clips/${sex}/${id}`;
+  const src = mistake ? `${base}~${mistake}` : base;
+
+  if (size !== "lg") {
+    const box = size === "sm" ? "h-14 w-14 rounded-xl" : "aspect-[4/3] w-full rounded-2xl";
+    return (
+      <div className={cx(box, "relative overflow-hidden bg-[#f3eee9]", className)}>
+        <Image src={`${base}.jpg`} alt={alt} fill sizes={size === "sm" ? "56px" : "(max-width: 640px) 50vw, 320px"} unoptimized className="object-cover" onError={() => setBroken(true)} />
+      </div>
+    );
+  }
+
+  const muscles = musclesOf(id);
+  const mistakes = mistakesOf(id);
+  return (
+    <div className={cx("space-y-2", className)}>
+      {live ? (
+        <div className="relative">
+          <Exercise3D id={id} alt={alt} fallback={flat} />
+          <button type="button" onClick={() => setLive(false)} className="absolute right-2 top-2 rounded-full bg-bg/85 px-2.5 py-1 text-xs font-semibold text-ink shadow-sm">▶ Clip</button>
+        </div>
+      ) : (
+        <>
+          <div className="relative aspect-[4/3] w-full overflow-hidden rounded-3xl bg-[#f3eee9]">
+            {reduced
+              ? <Image src={`${src}.jpg`} alt={alt} fill sizes="(max-width: 640px) 100vw, 640px" unoptimized className="object-cover" onError={() => setBroken(true)} />
+              : <video key={src} src={`${src}.mp4`} poster={`${src}.jpg`} autoPlay muted loop playsInline preload="auto" aria-label={`Demo: ${alt}${mistake ? " (wrong form)" : ""}`}
+                  onError={() => (mistake ? setMistake(null) : setBroken(true))} className="absolute inset-0 h-full w-full object-cover" />}
+            <span className={cx("absolute left-2 top-2 rounded-full px-2.5 py-1 text-xs font-bold shadow-sm", mistake ? "bg-[#e5342a] text-white" : "bg-[#1f9e8a] text-white")}>
+              {mistake ? "✕ Wrong form" : "✓ Correct form"}
+            </span>
+            <button type="button" onClick={() => setLive(true)} className="absolute right-2 top-2 rounded-full bg-white/90 px-2.5 py-1 text-xs font-semibold text-[#2a2420] shadow-sm">3D ⟳</button>
+            <span className="absolute bottom-1.5 right-2 rounded bg-white/70 px-1.5 py-0.5 text-[9px] text-[#6b625b]">3D model: TalktoFit (MIT)</span>
+          </div>
+          {mistakes.length > 0 && (
+            <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5">
+              <button type="button" onClick={() => setMistake(null)} aria-pressed={!mistake}
+                className={cx("min-h-9 shrink-0 rounded-full border px-3 text-xs font-semibold", !mistake ? "border-[#1f9e8a] bg-[#1f9e8a] text-white" : "border-line bg-surface")}>✓ Correct form</button>
+              {mistakes.map((m) => (
+                <button key={m.id} type="button" onClick={() => setMistake(m.id)} aria-pressed={mistake === m.id}
+                  className={cx("min-h-9 shrink-0 rounded-full border px-3 text-xs font-semibold", mistake === m.id ? "border-[#e5342a] bg-[#e5342a] text-white" : "border-line bg-surface")}>✕ {m.label}</button>
+              ))}
+            </div>
+          )}
+          <p className="text-xs text-muted">
+            {mistake ? "Red shows what goes wrong. Tap ✓ Correct form to compare." : muscles.length ? `Working: ${muscles.join(", ")} (teal).` : ""}
+          </p>
+        </>
+      )}
+    </div>
+  );
 }
 
 function FlatMedia({ id, alt, size = "lg", className }: { id: string; alt: string; size?: "sm" | "md" | "lg"; className?: string }) {
