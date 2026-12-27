@@ -22,3 +22,9 @@ Short clips in `public/video/` are trimmed and compressed from videos on [wger.d
 by their authors (credited on each clip and in `src/data/video-credits.json`), licensed
 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Changes: trimmed, scaled to 480×270, re-encoded, audio removed.
 Mapping and segments: `coach-skill/content/video-map.json`; rebuild with `node scripts/build-videos.mjs`.
+
+## 3D exercise demos
+`public/3d/` and `src/lib/player3d/` come from [TalktoFit 3D Exercises](https://github.com/cihataykas/talktofit-3d-exercises)
+(commit f28f0b3), MIT License, Copyright (c) 2026 Mustafa Cihat Aykaş: see `public/3d/LICENSE-talktofit.txt`.
+Gym machine meshes in `public/3d/equipment/gym-*` come from gym3d, MIT License: see `public/3d/equipment/gym3d-LICENSE.txt`.
+Only the exercises in `coach-skill/content/model3d-map.json` are copied; rebuild with `node scripts/build-3d.mjs <checkout>`.

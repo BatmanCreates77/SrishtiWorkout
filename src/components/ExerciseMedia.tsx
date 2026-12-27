@@ -7,6 +7,7 @@ import Image from "next/image";
 import { useEffect, useState } from "react";
 import credits from "@/data/video-credits.json";
 import { hasDemo } from "@/lib/coach/skill";
+import { Exercise3D, has3D } from "./Exercise3D";
 import { cx } from "./ui";
 
 const VIDEO = credits as Record<string, { author: string; license: string; source: string }>;
@@ -25,7 +26,15 @@ function useReducedMotion() {
   return reduced;
 }
 
-export function ExerciseMedia({ id, alt, size = "lg", className }: { id: string; alt: string; size?: "sm" | "md" | "lg"; className?: string }) {
+export function ExerciseMedia(props: { id: string; alt: string; size?: "sm" | "md" | "lg"; className?: string; flat?: boolean }) {
+  // Large demos are live 3D where we have the exercise (falls back to video/photos); small ones stay images.
+  if ((props.size ?? "lg") === "lg" && !props.flat && has3D(props.id)) {
+    return <Exercise3D id={props.id} alt={props.alt} className={props.className} fallback={<ExerciseMedia {...props} flat />} />;
+  }
+  return <FlatMedia {...props} />;
+}
+
+function FlatMedia({ id, alt, size = "lg", className }: { id: string; alt: string; size?: "sm" | "md" | "lg"; className?: string }) {
   const reduced = useReducedMotion();
   const animate = size !== "sm" && !reduced;
   const video = VIDEO[id];
