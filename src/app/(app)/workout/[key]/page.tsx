@@ -1,16 +1,20 @@
 "use client";
-// Focus workout: one exercise per screen, big demo, today's reps/weight target from last time + her
-// Easy / Just right / Hard rating (src/lib/science/progression.ts), swap. No timers.
+// Focus workout: one exercise per screen, big demo, today's sets/reps/weight (no logging inputs, no timers).
+// Feedback only: Easy / Just right / Hard per exercise (src/lib/science/progression.ts), 1–10 for the day,
+// and an end-of-workout discomfort check that makes the next workouts lighter, then swaps
+// (src/lib/science/discomfort.ts).
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { useCoach } from "@/components/AppShell";
 import { ExerciseMedia } from "@/components/ExerciseMedia";
+import { CoachBubble } from "@/components/CoachBubble";
 import { Button, cx, inputCls, Notice, Spinner } from "@/components/ui";
 import { activateProgram, getLatestIntake, saveLog } from "@/lib/data";
 import { diffPlans, swapInPlan, swapOptions } from "@/lib/science/adjust";
 import { getExercise, titleCase } from "@/lib/science/program";
-import { FEELS, nextTarget, usesDumbbell, type Target } from "@/lib/science/progression";
+import { BODY_PARTS, loadingToday, partLabel, sorePartsFor, swapsAfterPain } from "@/lib/science/discomfort";
+import { FEELS, lighten, nextTarget, type Target } from "@/lib/science/progression";
 import type { Intake, LogEntry, Prescription } from "@/lib/science/types";
 import { useProgram } from "@/lib/useProgram";
 
@@ -33,6 +37,9 @@ export default function WorkoutPage() {
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState("");
+  // discomfort check: body part -> exercise she thinks caused it ("" = not sure)
+  const [pain, setPain] = useState<Record<string, string> | null>(null);
+  const [savedMsg, setSavedMsg] = useState<string[] | null>(null);
 
   useEffect(() => { getLatestIntake().then(setIntake); }, []);
   useEffect(() => {
@@ -44,6 +51,9 @@ export default function WorkoutPage() {
     setEntries((old) => Object.fromEntries(list.map((p) => [p.exerciseId, old[p.exerciseId] ?? prev.find((e) => e.exerciseId === p.exerciseId) ?? { exerciseId: p.exerciseId, sets: Array.from({ length: p.sets }, () => ({ done: false })) }])));
     setRpe(existing?.session_rpe ?? undefined);
     setNotes(existing?.notes ?? "");
+    const prevPain: Record<string, string> = {};
+    for (const x of prev) for (const part of x.pain ?? []) prevPain[part] = prevPain[part] === undefined ? x.exerciseId : "";
+    setPain(Object.keys(prevPain).length ? prevPain : null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session?.key, program?.id]);
 
@@ -62,7 +72,8 @@ export default function WorkoutPage() {
     return map;
   }, [history, key, existing?.performed_at]);
   const last = useMemo(() => Object.fromEntries(Object.entries(lastEntry).map(([id, e]) => [id, e.sets.filter((s) => s.done)])) as Record<string, SetRow[]>, [lastEntry]);
-  const targetFor = (p: Prescription): Target => nextTarget(p, lastEntry[p.exerciseId], intake);
+  const soreFor = (p: Prescription) => sorePartsFor(p, history, existing?.performed_at).map(partLabel);
+  const targetFor = (p: Prescription): Target => lighten(nextTarget(p, lastEntry[p.exerciseId], intake), p, intake, soreFor(p));
 
   if (loading) return <Spinner />;
   if (!program || !session) return <div className="pt-6"><Notice>That session isn&apos;t in your current plan.</Notice><Link className="mt-4 block underline" href="/home">Back to Today</Link></div>;
@@ -70,22 +81,17 @@ export default function WorkoutPage() {
   const n = items.length;
   const cur = step >= 1 && step <= n ? items[step - 1] : null;
   const e = cur ? entries[cur.exerciseId] : null;
-  const totalSets = items.reduce((t, p) => t + (entries[p.exerciseId]?.skipped ? 0 : p.sets), 0);
-  const doneSets = Object.values(entries).reduce((t, x) => t + (x.skipped ? 0 : x.sets.filter((s) => s.done).length), 0);
+  const doneCount = items.filter((p) => !entries[p.exerciseId]?.skipped).length;
 
-  const updSet = (id: string, i: number, patch: Partial<SetRow>) =>
-    setEntries((p) => ({ ...p, [id]: { ...p[id], sets: p[id].sets.map((s, j) => (j === i ? { ...s, ...patch } : s)) } }));
-  const completeSet = (p: Prescription, i: number) => {
-    const s = entries[p.exerciseId].sets[i];
+  // No logging: every exercise she didn't skip is recorded as done at today's target.
+  const asDone = (p: Prescription): LogEntry => {
+    const e = entries[p.exerciseId];
     const t = targetFor(p);
-    // tapping ✓ on an empty set logs today's target
-    const fill: Partial<SetRow> = s.done ? { done: false } : {
-      done: true,
-      reps: p.hold ? undefined : s.reps ?? t.reps,
-      seconds: p.hold ? s.seconds ?? t.reps : undefined,
-      weightKg: s.weightKg ?? t.weightKg,
-    };
-    updSet(p.exerciseId, i, fill);
+    const sets: SetRow[] = e.skipped ? e.sets.map(() => ({ done: false })) : Array.from({ length: p.sets }, () => ({
+      done: true, reps: p.hold ? undefined : t.reps, seconds: p.hold ? t.reps : undefined, weightKg: t.weightKg,
+    }));
+    const parts = Object.entries(pain ?? {}).filter(([part, ex]) => (ex ? ex === p.exerciseId : loadingToday(part, items).includes(p.exerciseId))).map(([part]) => part);
+    return { exerciseId: p.exerciseId, sets, skipped: e.skipped || undefined, feel: e.feel, pain: parts.length ? parts : undefined };
   };
 
   function swapHere(toId: string, everywhere: boolean) {
@@ -104,15 +110,38 @@ export default function WorkoutPage() {
   async function finish(status: "done" | "skipped") {
     setSaving(true); setErr("");
     try {
-      const st = status === "skipped" ? "skipped" : doneSets >= totalSets * 0.8 ? "done" : "partial";
+      const st = status === "skipped" ? "skipped" : doneCount >= n * 0.8 ? "done" : "partial";
+      const performed_at = existing?.performed_at ?? new Date().toISOString();
+      const list = status === "skipped" ? items.map((p) => ({ exerciseId: p.exerciseId, sets: [], skipped: true })) : items.map(asDone);
       await saveLog(program!.id, {
-        session_key: session!.key, status: st, performed_at: new Date().toISOString(),
-        session_rpe: status === "skipped" ? null : rpe ?? null, notes: notes || null, entries: Object.values(entries),
+        session_key: session!.key, status: st, performed_at,
+        session_rpe: status === "skipped" ? null : rpe ?? null, notes: notes || null, entries: list,
       });
-      router.push(status === "skipped" ? "/home" : "/home?done=1");
-      if (status === "skipped") coach.open("I had to skip today's workout");
+      if (status === "skipped") { router.push("/home"); coach.open("I had to skip today's workout"); return; }
+      // discomfort → what changes next time
+      const msg: string[] = [];
+      const parts = Object.keys(pain ?? {});
+      if (parts.length) {
+        const res = intake ? swapsAfterPain(program!.plan, intake, { performed_at, entries: list }, history.filter((l) => l.performed_at !== performed_at)) : { plan: program!.plan, swaps: [] };
+        if (res.swaps.length) {
+          await activateProgram(res.plan, program!.start_date, "discomfort", diffPlans(program, { plan: res.plan, start_date: program!.start_date }));
+          for (const s of res.swaps) msg.push(`Your ${partLabel(s.part)} hurt two sessions in a row, so I've swapped ${s.from} for ${s.to} from now on.`);
+        }
+        const swapped = new Set(res.swaps.map((s) => s.part));
+        const rest = parts.filter((p) => !swapped.has(p));
+        if (rest.length) msg.push(`Next time, exercises that load your ${rest.map(partLabel).join(" and ")} will be one step lighter. If it still hurts then, I'll swap them for gentler ones.`);
+      }
+      if (msg.length) setSavedMsg(msg); else router.push("/home?done=1");
     } catch (x) { setErr((x as Error).message); setSaving(false); }
   }
+
+  if (savedMsg) return (
+    <div className="space-y-4 pt-8">
+      <h1 className="text-2xl font-bold">Workout saved 💪</h1>
+      {savedMsg.map((m) => <CoachBubble key={m}>{m}</CoachBubble>)}
+      <Button full className="min-h-13 text-base" onClick={() => router.push("/home?done=1")}>Done</Button>
+    </div>
+  );
 
   return (
     <div className="flex min-h-dvh flex-col">
@@ -121,14 +150,14 @@ export default function WorkoutPage() {
           <Link href="/home" aria-label="Close workout" className="grid h-10 w-10 place-items-center rounded-full border border-line text-lg">✕</Link>
           <div className="min-w-0 flex-1">
             <div className="truncate text-sm font-semibold">{session.title} · Week {session.week}{session.week === 4 ? " deload" : ""}</div>
-            <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-surface-2"><div className="h-full rounded-full bg-accent transition-all" style={{ width: `${(doneSets / Math.max(1, totalSets)) * 100}%` }} /></div>
+            <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-surface-2"><div className="h-full rounded-full bg-accent transition-all" style={{ width: `${(Math.min(step, n) / Math.max(1, n)) * 100}%` }} /></div>
           </div>
-          <span className="text-xs tabular-nums text-muted">{doneSets}/{totalSets}</span>
+          <span className="text-xs tabular-nums text-muted">{Math.min(step, n)}/{n}</span>
         </div>
         <div className="mt-2 flex gap-1 overflow-x-auto">
           {["Warm-up", ...items.map((_, i) => String(i + 1)), "Finish"].map((label, i) => (
             <button key={label + i} type="button" onClick={() => { setStep(i); setShowHow(false); }}
-              className={cx("min-h-8 shrink-0 rounded-full px-3 text-xs font-semibold", step === i ? "bg-accent text-accent-ink" : i >= 1 && i <= n && entries[items[i - 1]?.exerciseId]?.sets.every((s) => s.done) ? "bg-good-soft text-good" : "bg-surface-2 text-muted")}>
+              className={cx("min-h-8 shrink-0 rounded-full px-3 text-xs font-semibold", step === i ? "bg-accent text-accent-ink" : i >= 1 && i <= n && entries[items[i - 1]?.exerciseId]?.feel ? "bg-good-soft text-good" : "bg-surface-2 text-muted")}>
               {label}
             </button>
           ))}
@@ -188,25 +217,6 @@ export default function WorkoutPage() {
               <Notice>Skipped. <button type="button" className="font-semibold underline" onClick={() => setEntries((m) => ({ ...m, [cur.exerciseId]: { ...e, skipped: false } }))}>Undo</button></Notice>
             ) : (
               <div className="space-y-2">
-                {e.sets.map((s, i) => {
-                  const t = targetFor(cur);
-                  return (
-                    <div key={i} className={cx("flex items-center gap-2 rounded-2xl p-2", s.done ? "bg-good-soft" : "bg-surface")}>
-                      <span className="w-7 text-center text-sm font-bold text-muted">{i + 1}</span>
-                      {cur.hold ? (
-                        <input type="number" inputMode="numeric" aria-label={`Set ${i + 1} seconds`} placeholder={`${t.reps}s`} className={cx(inputCls, "py-2.5")}
-                          value={s.seconds ?? ""} onChange={(ev) => updSet(cur.exerciseId, i, { seconds: ev.target.value ? Number(ev.target.value) : undefined })} />
-                      ) : (<>
-                        <input type="number" inputMode="numeric" aria-label={`Set ${i + 1} reps`} placeholder={`${t.reps} reps`} className={cx(inputCls, "py-2.5")}
-                          value={s.reps ?? ""} onChange={(ev) => updSet(cur.exerciseId, i, { reps: ev.target.value ? Number(ev.target.value) : undefined })} />
-                        {usesDumbbell(cur.exerciseId) && <input type="number" inputMode="decimal" step={1} aria-label={`Set ${i + 1} kg`} placeholder={t.weightKg ? `${t.weightKg} kg` : "kg"} className={cx(inputCls, "py-2.5")}
-                          value={s.weightKg ?? ""} onChange={(ev) => updSet(cur.exerciseId, i, { weightKg: ev.target.value ? Number(ev.target.value) : undefined })} />}
-                      </>)}
-                      <button type="button" aria-label={`Complete set ${i + 1}`} onClick={() => completeSet(cur, i)}
-                        className={cx("grid h-12 w-12 shrink-0 place-items-center rounded-xl text-xl font-bold", s.done ? "bg-good text-white" : "border border-line bg-surface text-muted")}>✓</button>
-                    </div>
-                  );
-                })}
                 <div className="pt-2">
                   <div className="mb-1.5 text-sm font-semibold">How did this exercise feel?</div>
                   <div className="grid grid-cols-3 gap-2">
@@ -220,7 +230,7 @@ export default function WorkoutPage() {
                   </div>
                   <p className="mt-1 text-xs text-muted">Next time I&apos;ll adjust reps or weight from this.</p>
                 </div>
-                {last[cur.exerciseId] && <p className="text-xs text-muted">Last time: {last[cur.exerciseId].map((s) => (cur.hold ? `${s.seconds ?? "-"}s` : `${s.reps ?? "-"}${s.weightKg ? `×${s.weightKg}kg` : ""}`)).join(", ")}</p>}
+                {last[cur.exerciseId]?.length > 0 && <p className="text-xs text-muted">Last time: {last[cur.exerciseId].map((s) => (cur.hold ? `${s.seconds ?? "-"}s` : `${s.reps ?? "-"}${s.weightKg ? `×${s.weightKg}kg` : ""}`)).join(", ")}</p>}
                 <button type="button" className="text-sm text-muted underline" onClick={() => setEntries((m) => ({ ...m, [cur.exerciseId]: { ...e, skipped: true } }))}>Skip this exercise</button>
               </div>
             )}
@@ -230,7 +240,7 @@ export default function WorkoutPage() {
         {step === n + 1 && (
           <div className="space-y-5">
             <h1 className="text-2xl font-bold">Nice work!</h1>
-            <p className="text-muted">{doneSets} of {totalSets} sets done.</p>
+            <p className="text-muted">{doneCount} of {n} exercises done.</p>
             <div>
               <div className="mb-2 font-semibold">How hard was today overall?</div>
               <div className="grid grid-cols-5 gap-2">
@@ -240,7 +250,44 @@ export default function WorkoutPage() {
               </div>
               <div className="mt-1 flex justify-between text-xs text-muted"><span>Very easy</span><span>Max effort</span></div>
             </div>
-            <textarea id="workout-notes" rows={3} className={inputCls} placeholder="Notes for Maya: energy, pain, period symptoms, what felt good…" value={notes} onChange={(ev) => setNotes(ev.target.value)} />
+            <div>
+              <div className="mb-2 font-semibold">Any pain or discomfort today?</div>
+              <div className="grid grid-cols-2 gap-2">
+                <button type="button" aria-pressed={pain === null} onClick={() => setPain(null)}
+                  className={cx("min-h-12 rounded-xl border font-semibold", pain === null ? "border-accent bg-accent-soft text-accent" : "border-line bg-surface")}>No, all good</button>
+                <button type="button" aria-pressed={pain !== null} onClick={() => setPain(pain ?? {})}
+                  className={cx("min-h-12 rounded-xl border font-semibold", pain !== null ? "border-accent bg-accent-soft text-accent" : "border-line bg-surface")}>Yes</button>
+              </div>
+              {pain !== null && (
+                <div className="mt-3 space-y-3 rounded-2xl bg-surface p-3">
+                  <div className="text-sm font-semibold">Where?</div>
+                  <div className="flex flex-wrap gap-2">
+                    {BODY_PARTS.map((b) => {
+                      const on = b.key in pain;
+                      return (
+                        <button key={b.key} type="button" aria-pressed={on}
+                          onClick={() => setPain((m) => { const c = { ...(m ?? {}) }; if (on) delete c[b.key]; else c[b.key] = ""; return c; })}
+                          className={cx("min-h-10 rounded-full border px-4 text-sm font-semibold", on ? "border-accent bg-accent text-accent-ink" : "border-line bg-bg")}>{b.label}</button>
+                      );
+                    })}
+                  </div>
+                  {Object.keys(pain).map((part) => (
+                    <div key={part}>
+                      <div className="mb-1.5 text-sm font-semibold">Which exercise bothered your {partLabel(part)}?</div>
+                      <div className="flex flex-wrap gap-2">
+                        {[...items.filter((p) => !entries[p.exerciseId]?.skipped).map((p) => ({ id: p.exerciseId, label: p.name })), { id: "", label: "Not sure" }].map((o) => (
+                          <button key={o.id || "unsure"} type="button" aria-pressed={pain[part] === o.id}
+                            onClick={() => setPain((m) => ({ ...(m ?? {}), [part]: o.id }))}
+                            className={cx("min-h-9 rounded-full border px-3 text-xs font-semibold", pain[part] === o.id ? "border-accent bg-accent-soft text-accent" : "border-line bg-bg")}>{o.label}</button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                  <p className="text-xs text-muted">I&apos;ll make those exercises lighter next time. If it hurts again, I&apos;ll swap them for gentler ones. Sharp or lasting pain: stop and check with a doctor.</p>
+                </div>
+              )}
+            </div>
+            <textarea id="workout-notes" rows={3} className={inputCls} placeholder="Anything else for Maya? Energy, period symptoms, what felt good…" value={notes} onChange={(ev) => setNotes(ev.target.value)} />
             {err && <Notice>{err}</Notice>}
             <button type="button" className="text-sm text-muted underline" onClick={() => finish("skipped")} disabled={saving}>I couldn&apos;t train today: mark as skipped</button>
           </div>

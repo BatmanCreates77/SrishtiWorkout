@@ -63,3 +63,9 @@ After each exercise she rates it **Easy / Just right / Hard**. The next session'
 - ×2 for men.
 - ×1.5 with 6+ months of training.
 - Snapped to the nearest dumbbell step.
+
+## Discomfort feedback (end of workout)
+- After each workout she answers "Any pain or discomfort today?": body part(s) and which exercise (or "not sure" = every exercise that loads that part that day). Logged on the exercise as `pain`.
+- Next time that body part is trained (within 2 weeks): every exercise loading it is one step lighter (one dumbbell step down, or −2 reps / −10 s).
+- Pain again the next session that trains it (within 3 weeks): the exercise is swapped in the plan for a gentler one of the same movement that avoids the joint's risky tags (knee: deep_knee/jump/impact, lower back: spine, shoulder/neck: overhead, wrist: wrist, hip: deep_knee, ankle: jump/impact). Code: `src/lib/science/discomfort.ts`.
+- No rep/weight logging: exercises not skipped are recorded at today's target.

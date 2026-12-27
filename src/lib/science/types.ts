@@ -181,4 +181,6 @@ export type LogEntry = {
   skipped?: boolean;
   /** her rating of this exercise today; drives next session's reps/weight */
   feel?: "easy" | "right" | "hard";
+  /** body parts that hurt during/after this exercise (from the end-of-workout check) */
+  pain?: string[];
 };

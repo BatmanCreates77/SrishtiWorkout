@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useCoach } from "@/components/AppShell";
 import { CoachBubble } from "@/components/CoachBubble";
@@ -15,6 +16,7 @@ const DAY = ["S", "M", "T", "W", "T", "F", "S"];
 export default function Today() {
   const { loading, program, sched } = useProgram();
   const coach = useCoach();
+  const router = useRouter();
   const [name, setName] = useState("");
   const [flag, setFlag] = useState<"welcome" | "done" | null>(null);
 
@@ -27,7 +29,15 @@ export default function Today() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  if (loading) return <Spinner />;
+  // Opening the app goes straight into today's workout (once per app open; closing it lands here).
+  const todays = sched.find((s) => s.status === "today");
+  useEffect(() => {
+    if (loading || !todays || sessionStorage.getItem("autoWorkout")) return;
+    sessionStorage.setItem("autoWorkout", "1");
+    if (!new URLSearchParams(window.location.search).toString()) router.replace(`/workout/${todays.key}`);
+  }, [loading, todays, router]);
+
+  if (loading || (todays && typeof window !== "undefined" && !sessionStorage.getItem("autoWorkout"))) return <Spinner />;
   const today = new Date();
   const todayIso = toISODate(today);
   const hour = today.getHours();

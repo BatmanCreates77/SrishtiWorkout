@@ -99,3 +99,16 @@ export function nextTarget(p: Prescription, last: LogEntry | undefined, intake: 
   if (lastReps >= hi) return up(`Top of the range: up to ${stepKg(lastKg!, ladder, 1)} kg`);
   return { weightKg: lastKg, reps: Math.min(hi, lastReps + 1), range, why: feel === "right" ? "Just right: +1 rep" : undefined };
 }
+
+/** Discomfort last time this body part was trained: go one step lighter (rule: lighter first, then swap). */
+export function lighten(t: Target, p: Prescription, intake: Intake | null, soreParts: string[]): Target {
+  if (!soreParts.length) return t;
+  const why = `Lighter today: ${soreParts.join(" and ")} discomfort last time`;
+  if (p.hold) return { ...t, reps: Math.max(10, t.reps - 10), why };
+  if (t.weightKg) {
+    const ladder = dumbbellLadder(intake);
+    const kg = stepKg(t.weightKg, ladder, -1);
+    return kg < t.weightKg ? { ...t, weightKg: kg, why } : { ...t, reps: Math.max(5, t.reps - 2), why };
+  }
+  return { ...t, reps: Math.max(5, t.reps - 2), why };
+}
