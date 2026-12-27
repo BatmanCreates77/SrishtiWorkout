@@ -107,6 +107,22 @@
     "0219": "cable-overhead-press",
     "0750": "smith-machine-squat",
     "0576": "machine-chest-press",
-    "2936": "knee-to-wall-ankle-dorsiflexion-test"
+    "2936": "knee-to-wall-ankle-dorsiflexion-test",
+    "0413": "dumbbell-squat",
+    "2323": "dumbbell-sumo-squat",
+    "2966": "dumbbell-front-squat",
+    "3691": "dumbbell-goblet-split-squat",
+    "1215": "dumbbell-lateral-lunge",
+    "2982": "floor-press",
+    "0375": "dumbbell-pullover",
+    "4756": "dumbbell-situp",
+    "0407": "dumbbell-side-bend",
+    "3449": "dumbbell-russian-twist",
+    "10041": "dumbbell-side-plank",
+    "2910": "dumbbell-suitcase-carry",
+    "0333": "dumbbell-tricep-kickback",
+    "0351": "dumbbell-skullcrusher",
+    "3692": "bodyweight-box-squat",
+    "4742": "kettlebell-hip-thrust"
   }
 }

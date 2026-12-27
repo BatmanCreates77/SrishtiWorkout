@@ -1,6 +1,6 @@
 import curated from "@/data/curated-exercises.json";
 import { skill } from "@/lib/coach/skill";
-import { BRISK_WALK_ID, PATTERNS, WARMUP_IDS, type Candidate, type EquipKey, type Pattern, type Tag } from "./patterns";
+import { BRISK_WALK_ID, isDumbbellOnly, PATTERNS, WARMUP_IDS, type Candidate, type EquipKey, type Pattern, type Tag } from "./patterns";
 import type { Analysis, CardioPlan, Constraints, Goal, Intake, Prescription, Program, Session, TrialPlan } from "./types";
 
 export type Ex = { id: string; name: string; equipment: string; target: string; bodyPart: string; instructions: string[]; description?: string; hold?: boolean; category: string; secondaryMuscles: string[] };
@@ -90,10 +90,11 @@ function targetTier(score: number | undefined, level: Analysis["level"]): number
 
 const LOADABLE: EquipKey[] = ["dumbbell", "kettlebell", "barbell", "cable", "machine", "smith", "trap_bar", "band"];
 
-type PickCtx = { equip: Set<EquipKey>; excludeIds: Set<string>; excludeTags: Set<Tag>; preferred?: string };
+type PickCtx = { equip: Set<EquipKey>; excludeIds: Set<string>; excludeTags: Set<Tag>; preferred?: string; dumbbellOnly?: boolean };
 
 export function allowed(c: Candidate, ctx: PickCtx) {
-  return c.needs.every((n) => ctx.equip.has(n)) && !ctx.excludeIds.has(c.id) && !(c.tags ?? []).some((t) => ctx.excludeTags.has(t));
+  return c.needs.every((n) => ctx.equip.has(n)) && !ctx.excludeIds.has(c.id) && !(c.tags ?? []).some((t) => ctx.excludeTags.has(t))
+    && (!ctx.dumbbellOnly || c.needs.includes("dumbbell"));
 }
 
 function pick(p: Pattern, ctx: PickCtx, tier: number, variant: number, avoid: Set<string>, role: "main" | "acc" = "acc"): Candidate | undefined {
@@ -167,7 +168,8 @@ export function generateProgram(intake: Intake, analysis: Analysis, opts: Progra
   const maxEx = maxExercises(intake.sessionMinutes);
   const faults = analysis.correctives.join(" ");
   const circuit = cons.sessionStyle === "circuit";
-  const ctxFor = (p: Pattern): PickCtx => ({ equip, excludeIds, excludeTags, preferred: trial?.preferred[p] });
+  const dumbbellOnly = isDumbbellOnly(equip);
+  const ctxFor = (p: Pattern): PickCtx => ({ equip, excludeIds, excludeTags, preferred: trial?.preferred[p], dumbbellOnly });
 
   const tierFor = (p: Pattern) => {
     const t = trial?.patternTiers[p] ?? trial?.patternTiers[TRIAL_FOR[p] ?? ""];
@@ -236,12 +238,14 @@ export function generateProgram(intake: Intake, analysis: Analysis, opts: Progra
         sets = Math.min(5, Math.max(1, sets));
         rir = Math.min(4, Math.max(1, rir));
         const cap = trial?.repCaps[slot.p];
-        const reps = cap && !ex.hold ? cap : repsFor(ex, slot.role, cfg, slot.p);
+        // rep caps come from the bodyweight movement check, so they only apply to bodyweight moves
+        const useCap = cap && !ex.hold && !/dumbbell/i.test(ex.equipment ?? "");
+        const reps = useCap ? cap : repsFor(ex, slot.role, cfg, slot.p);
         return {
           exerciseId: ex.id, name: titleCase(ex.name), pattern: slot.p, sets, reps, rir,
           restSec: circuit && slot.role === "acc" ? 15 : slot.role === "main" ? cfg.mainRest : cfg.accRest,
           hold: ex.hold || slot.p === "carry",
-          note: cap ? "Starting reps come from your movement check. Add reps as it gets easier."
+          note: useCap ? "Starting reps come from your movement check. Add reps as it gets easier."
             : slot.role === "main" ? "Main lift: hit the top of the rep range on every set, then add a little weight next time."
             : circuit ? "Circuit: go straight to the next accessory, rest about 60 s after each round." : undefined,
         };
@@ -252,10 +256,10 @@ export function generateProgram(intake: Intake, analysis: Analysis, opts: Progra
       });
       let finisher: Prescription[] | undefined;
       const wantsFinisher = t.key === "CD" || intake.primaryGoal === "fat_loss" || intake.primaryGoal === "endurance" || cons.cardioStyle === "intervals";
-      if (wantsFinisher && !m?.deload) {
+      if (wantsFinisher && !m?.deload && !dumbbellOnly) {
         const walksOnly = cons.cardioStyle === "walks";
         const c = walksOnly ? PATTERNS.cardio.find((x) => x.id === BRISK_WALK_ID)
-          : pick("cardio", { equip, excludeIds, excludeTags }, targetTier(analysis.domains.cardio, analysis.level) + (t.key === "CD" ? 1 : 0), i, new Set([BRISK_WALK_ID]));
+          : pick("cardio", { equip, excludeIds, excludeTags, dumbbellOnly }, targetTier(analysis.domains.cardio, analysis.level) + (t.key === "CD" ? 1 : 0), i, new Set([BRISK_WALK_ID]));
         const ex = c && getExercise(c.id);
         if (ex) {
           const hard = (analysis.domains.cardio ?? 2) >= 3 && !cautious && !excludeTags.has("high_heart");

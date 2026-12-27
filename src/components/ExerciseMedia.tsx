@@ -10,7 +10,7 @@ import Image from "next/image";
 import { useEffect, useState } from "react";
 import credits from "@/data/video-credits.json";
 import { hasDemo } from "@/lib/coach/skill";
-import { bodySex, Exercise3D, has3D, mistakesOf, musclesOf } from "./Exercise3D";
+import { bodySex, demoNoteOf, Exercise3D, has3D, mistakesOf, musclesOf } from "./Exercise3D";
 import { cx } from "./ui";
 
 const VIDEO = credits as Record<string, { author: string; license: string; source: string }>;
@@ -96,6 +96,7 @@ function ClipMedia(props: Props) {
               ))}
             </div>
           )}
+          {demoNoteOf(id) && <p className="rounded-xl bg-surface-2 px-3 py-2 text-xs font-medium">{demoNoteOf(id)}</p>}
           <p className="text-xs text-muted">
             {mistake ? "Red shows what goes wrong. Tap ✓ Correct form to compare." : muscles.length ? `Working: ${muscles.join(", ")} (teal).` : ""}
           </p>

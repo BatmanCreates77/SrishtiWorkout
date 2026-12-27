@@ -2,7 +2,7 @@
   "$comment": "How answers shape the plan. Rules are matched against onboarding answers (question id -> option value). Tags are defined on exercises in src/lib/science/patterns.ts.",
   "rules": [
     { "q": "pain", "value": "knee", "excludeTags": ["jump"], "why": "Knee: no jumping, controlled range first." },
-    { "q": "knee_triggers", "value": "deep_squat", "excludeTags": ["deep_knee"], "why": "Deep knee bends hurt, so squats go to a box and lunges become step-ups." },
+    { "q": "knee_triggers", "value": "deep_squat", "excludeTags": ["deep_knee"], "why": "Deep knee bends hurt, so squats go to a box and lunges stay shallow (side lunges or step-ups)." },
     { "q": "knee_triggers", "value": "jumping", "excludeTags": ["jump", "impact"], "why": "No jumping or running intervals." },
     { "q": "knee_triggers", "value": "kneeling", "excludeTags": ["floor"], "why": "No kneeling or floor work." },
     { "q": "pain", "value": "lower back", "excludeTags": ["spine"], "why": "Lower back: no heavy spinal loading; hip work through bridges and supported hinges." },

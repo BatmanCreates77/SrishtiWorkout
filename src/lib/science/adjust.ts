@@ -1,5 +1,5 @@
 // Plan changes: used by the plan screen and by the coach's proposals (always previewed as a diff first).
-import { EQUIPMENT_OPTIONS, PATTERNS, type EquipKey, type Pattern, type Tag } from "./patterns";
+import { EQUIPMENT_OPTIONS, isDumbbellOnly, PATTERNS, type EquipKey, type Pattern, type Tag } from "./patterns";
 import { allowed, generateProgram, getExercise, titleCase } from "./program";
 import { addDays, parseISODate, toISODate } from "./schedule";
 import type { Analysis, Intake, Program } from "./types";
@@ -122,6 +122,7 @@ export function swapOptions(plan: Program, intake: Intake, exerciseId: string) {
     equip: new Set<EquipKey>(["bodyweight", ...intake.equipment]),
     excludeIds: new Set([...(plan.constraints?.excludeIds ?? []), exerciseId]),
     excludeTags: new Set((plan.constraints?.excludeTags ?? []) as Tag[]),
+    dumbbellOnly: isDumbbellOnly(intake.equipment),
   };
   return PATTERNS[pattern].filter((c) => allowed(c, ctx)).map((c) => ({ id: c.id, tier: c.tier, name: titleCase(getExercise(c.id)?.name ?? c.id) }));
 }

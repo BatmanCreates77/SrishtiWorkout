@@ -11,6 +11,12 @@ type Entry = { id: string; shares: number[]; muscles: string[]; mistakes: { id: 
 const MAP = model3d as Record<string, Entry>;
 export const musclesOf = (id: string) => MAP[id]?.muscles ?? [];
 export const mistakesOf = (id: string) => MAP[id]?.mistakes ?? [];
+/** Where the 3D model is the same movement with different kit, say how to hold the dumbbell. */
+const DEMO_NOTES: Record<string, string> = {
+  "3692": "Demo shows the movement without weight: hold one dumbbell at your chest and sit back to the bench.",
+  "4742": "Demo shows a kettlebell: rest one dumbbell across your hips instead, upper back on the bench.",
+};
+export const demoNoteOf = (id: string) => DEMO_NOTES[id];
 export const has3D = (id: string) => !!MAP[id];
 
 let sexP: Promise<"female" | "male"> | null = null;
